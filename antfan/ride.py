@@ -6,6 +6,8 @@ Výpočty:
   * NP (normalizovaný výkon): 30s klouzavý průměr, 4. mocnina, průměr, 4. odmocnina.
   * IF = NP / FTP, TSS = délka[h] · IF² · 100.
   * Zóny výkonu: 7 zón Coggan podle % FTP. Zóny tepu: 5 zón podle % max. tepu.
+  * DFA-alpha1 (z hrudního pásu, hrv.py): průměr a čas ve 3 zónách
+    (≥ 0,75 aerobní, 0,50–0,75 vysoce aerobní, < 0,50 anaerobní).
   * Posun tepu (Pa:HR decoupling): poměr výkon/tep v 1. a 2. polovině jízdy,
     (EF1 − EF2) / EF1 · 100 %.
 """
@@ -17,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config as config_mod
+from . import hrv
 from .i18n import _, N_
 
 MIN_RIDE_S = 300        # kratší jízdy se neukládají ani neshrnují
@@ -43,7 +46,8 @@ HR_ZONES = [
 ]
 
 CSV_COLUMNS = ["cas_s", "cas", "vykon_w", "vykon_prumer_w", "kadence_rpm", "tep_bpm",
-               "ventilator", "ftp", "max_tep"]
+               "ventilator", "ftp", "max_tep", "dfa_a1"]
+DFA_ZONES = [hrv.ZONE_AEROBIC, hrv.ZONE_HIGH, hrv.ZONE_ANAEROBIC]
 
 
 @dataclass
@@ -56,6 +60,7 @@ class Sample:
     fan: int
     ftp: int
     hr_max: int
+    dfa: float | None = None    # DFA-alpha1 (None = nevíme)
 
 
 class RideRecorder:
@@ -66,7 +71,8 @@ class RideRecorder:
         self.samples: list[Sample] = []
         self._t0: float | None = None
 
-    def add(self, now: float, power, power_avg, cadence, hr, fan: int, ftp: int, hr_max: int):
+    def add(self, now: float, power, power_avg, cadence, hr, fan: int, ftp: int, hr_max: int,
+            dfa: float | None = None):
         if self._t0 is None:
             self._t0 = now
         self.samples.append(Sample(
@@ -75,7 +81,7 @@ class RideRecorder:
             None if power_avg is None else int(round(power_avg)),
             None if cadence is None else int(cadence),
             None if hr is None else int(hr),
-            int(fan or 0), int(ftp), int(hr_max)))
+            int(fan or 0), int(ftp), int(hr_max), None if dfa is None else round(float(dfa), 3)))
 
     def trimmed(self) -> list[Sample]:
         """Vzorky bez konce, kdy se už nešlapalo (dofukování); jen když byl powermetr."""
@@ -174,6 +180,8 @@ class RideStats:
     hr_zones: list[float] = field(default_factory=list)
     fan_levels: list[float] = field(default_factory=list)    # s na stupni 0..max
     decoupling: float | None = None
+    avg_dfa: float | None = None
+    dfa_zones: list[float] = field(default_factory=list)     # s v DFA_ZONES
 
     @property
     def worth_showing(self) -> bool:
@@ -221,6 +229,13 @@ def compute(samples: list[Sample], start: dt.datetime, max_level: int = 3) -> Ri
     st.fan_levels = [0.0] * (n + 1)
     for s, wi in zip(samples, w):
         st.fan_levels[max(0, s.fan)] += wi
+
+    dw = [(s.dfa, wi) for s, wi in zip(samples, w) if s.dfa is not None]
+    if dw:
+        st.avg_dfa = sum(a * wi for a, wi in dw) / sum(wi for _, wi in dw)
+        st.dfa_zones = [0.0] * len(DFA_ZONES)
+        for a, wi in dw:
+            st.dfa_zones[DFA_ZONES.index(hrv.zone(a))] += wi
 
     if st.has_power and st.has_hr:
         st.decoupling = decoupling([(s.t, s.power, s.hr) for s in samples])
@@ -274,7 +289,7 @@ def save_csv(samples: list[Sample], start: dt.datetime, folder: Path | None = No
             clock = (start + dt.timedelta(seconds=s.t)).strftime("%H:%M:%S")
             t = int(s.t) if float(s.t).is_integer() else s.t
             wr.writerow([t, clock, _fmt(s.power), _fmt(s.power_avg), _fmt(s.cadence), _fmt(s.hr),
-                         s.fan, s.ftp, s.hr_max])
+                         s.fan, s.ftp, s.hr_max, _fmt(s.dfa)])
     tmp.replace(path)
     return path
 
@@ -285,6 +300,16 @@ def _int(v: str):
         return None
     try:
         return int(round(float(v.replace(",", "."))))
+    except ValueError:
+        return None
+
+
+def _float(v: str):
+    v = (v or "").strip()
+    if not v:
+        return None
+    try:
+        return float(v.replace(",", "."))
     except ValueError:
         return None
 
@@ -309,7 +334,7 @@ def load_csv(path: Path) -> tuple[list[Sample], dt.datetime]:
             samples.append(Sample(t, _int(row.get("vykon_w")), _int(row.get("vykon_prumer_w")),
                                   _int(row.get("kadence_rpm")), _int(row.get("tep_bpm")),
                                   _int(row.get("ventilator")) or 0, _int(row.get("ftp")) or 0,
-                                  _int(row.get("max_tep")) or 0))
+                                  _int(row.get("max_tep")) or 0, _float(row.get("dfa_a1"))))
     return samples, start_from_name(Path(path))
 
 

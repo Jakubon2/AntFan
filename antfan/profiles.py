@@ -228,6 +228,9 @@ class ProfilesMixin:
 
         put(self.e_ftp, c.ftp)
         put(self.e_hrmax, c.hr_max)
+        for var, v in (("lead_var", c.lead_enabled), ("gate_var", c.start_gate)):
+            if hasattr(self, var):
+                getattr(self, var).set(v)
         self.thr_mode.set(c.threshold_mode)
         self._thr_shown = c.threshold_mode
         self._fill_thr_entries()
@@ -235,7 +238,8 @@ class ProfilesMixin:
                         ("e_psmooth", c.power_smoothing_s), ("e_hsmooth", c.hr_smoothing_s),
                         ("e_delay", c.down_delay_s), ("e_cool_min", round(c.cooldown_s / 60, 1)),
                         ("e_cool_lvl", c.cooldown_level), ("e_nodata_lvl", c.no_data_level),
-                        ("e_nodata_s", c.no_data_s)):
+                        ("e_nodata_s", c.no_data_s), ("e_start_p", c.start_min_power),
+                        ("e_start_h", c.start_min_hr)):
             put(getattr(self, attr), v)
         self._update_cards()
         self.lbl_ctrl_err.configure(text="")

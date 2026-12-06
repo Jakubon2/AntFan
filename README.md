@@ -208,6 +208,8 @@ Ventilátor s rychlostí v % (Xiaomi s plynulou rychlostí, Home Assistant `fan.
 ### Nastavení → Chování
 **Předstih** (výchozí vypnutý): když okamžitý výkon drží nad prahem vyššího stupně zadaný počet sekund (výchozí 3 s), stupeň naskočí hned, nečeká se na průměr. Krátký výkyv pod tu dobu nic nezmění a snižování zůstává pomalé.
 
+**Rozjetí** (výchozí zapnuté): na začátku jízdy ventilátor stojí, dokud průměrný výkon a tep nedosáhnou zadaného minima (výchozí 50 W, tep nepožadován). Tep v klidu tak ventilátor nespustí dřív, než se opravdu jede. Musí platit obě hodnoty, 0 znamená nepožadovat. Senzor, který není vybraný, se nepočítá. Po rozjetí už řídí prahy a po konci jízdy (bez dat ze senzorů) se rozjetí čeká znovu.
+
 - **Prodleva před snížením**: jak dlouho musí být hodnota nízko, než se stupeň sníží. Zvýšení je vždy okamžité.
 - **Dofukování po tréninku**: po skončení šlapání ventilátor ještě N minut fouká na zvoleném stupni (výchozí 3 min na stupni 1) a pak se vypne. Hodnota 0 dofukování vypne.
 - **Bez dat → stupeň**: co udělat, když po zadanou dobu nepřijdou žádná data (výchozí: vypnout). Dofukování má přednost.
@@ -249,11 +251,27 @@ Volitelná, **výchozí je vypnuto**. Zapíná se v Nastavení → Pití. Během
 Malý tmavý proužek, který zůstává nad Rouvy a jinými aplikacemi. **Výchozí je vypnuto.** Zapíná se přepínačem „Lišta“ v horní liště okna jízdy nebo v Nastavení → Vzhled.
 
 - Ukazuje jen to, co Rouvy neví: stupeň ventilátoru a za ním důvod („2 · výkon“, „1 · dofukování 1:40“, „ručně 2“). Volitelně druhé číslo: % max. tepu (výchozí), tepová zóna nebo nic.
+- **DFA-alpha1** z hrudního pásu, barevně podle zóny (viz níže). Dá se vypnout v Nastavení → Vzhled.
 - Upozornění jen když jsou: připomínka pití, slabá baterie senzoru, výpadek příjmu, ventilátor neodpovídá.
 - Kliknutím na stupeň přepnete Auto → 1 → 2 → … → Vyp. Přetažením myší lištu posunete, pozice se uloží. Tlačítko „Vrátit lištu do rohu“ ji vrátí doprava nahoru.
 - Velikost Mini nebo Standard. Režim **Jen upozornění**: lišta je skrytá a ukáže se na 20 s, když přijde upozornění.
 - **Rouvy musí běžet v okně bez rámečku** (borderless / okno na celou obrazovku), ne v exkluzivní celé obrazovce. Přes exkluzivní režim se žádné okno nedostane.
 - macOS: lišta je nad ostatními okny, ale ne nad aplikací v celoobrazovkovém prostoru (zelené tlačítko). Rouvy tam pusťte v maximalizovaném okně.
+## DFA-alpha1
+Ukazatel intenzity z variability tepu (HRV). Počítá se z přesných časů úderů srdce, které posílá **hrudní pás** (ANT+ i Bluetooth; optické snímače na zápěstí ani hodinky vysílající tep to neumí). V klidu a při lehké jízdě je kolem 1, s rostoucí intenzitou klesá:
+
+| DFA-alpha1 | Zóna | Barva |
+|---|---|---|
+| ≥ 0,75 | aerobní (pod aerobním prahem) | zelená |
+| 0,50–0,74 | vysoce aerobní (mezi prahy) | žlutá |
+| < 0,50 | anaerobní (nad anaerobním prahem) | červená |
+
+- Hodnota se počítá z posledních 2 minut, takže se ukáže zhruba 1,5–2 minuty po startu a na změnu intenzity reaguje se zpožděním. Přepočítává se každých 5 s.
+- Vynechané nebo navíc zachycené údery se vyřadí. Když je jich víc než 5 % (pás má špatný kontakt, je suchý), hodnota se nezobrazí, protože by byla nespolehlivá. Pás navlhčete.
+- Zobrazuje se na **liště navrchu**, ukládá se do záznamu jízdy (sloupec `dfa_a1` v CSV) a ve **shrnutí jízdy** je průměr a čas ve třech zónách.
+- V režimu Simulace hodnota pomalu prochází všemi třemi zónami, ať jde vyzkoušet zobrazení.
+- Hranice 0,75 a 0,5 odpovídají u většiny lidí aerobnímu a anaerobnímu prahu (Rogers, Gronwald). Je to orientační ukazatel, ne laboratorní měření.
+
 ## Profily
 Každý profil má vlastní řízení: FTP, max. tep, prahy, režim řízení a chování. Hodí se pro víc jezdců na jednom trenažéru nebo pro různé tréninky (například Vytrvalost a Intervaly).
 
@@ -262,10 +280,11 @@ Každý profil má vlastní řízení: FTP, max. tep, prahy, režim řízení a 
 - Nastavení ze starší verze se při prvním spuštění převede na profil **Výchozí**.
 
 ## Shrnutí po jízdě
-Během měření program 1× za sekundu zaznamenává výkon (okamžitý i vyhlazený), kadenci, tep a stupeň ventilátoru. Po **Zastavit**, nebo když po skončení šlapání doběhne dofukování, ukáže okno **Shrnutí jízdy**. Jen když jízda trvala aspoň 5 minut a byl výkon nebo tep.
+Během měření program 1× za sekundu zaznamenává výkon (okamžitý i vyhlazený), kadenci, tep, DFA-alpha1 a stupeň ventilátoru. Po **Zastavit**, nebo když po skončení šlapání doběhne dofukování, ukáže okno **Shrnutí jízdy**. Jen když jízda trvala aspoň 5 minut a byl výkon nebo tep.
 
 - **Čísla:** délka, průměrný a max. výkon, NP (normalizovaný výkon), IF a TSS podle FTP profilu, práce v kJ, průměrný a max. tep, průměrná kadence.
 - **Čas v zónách:** výkon v 7 zónách podle FTP (Coggan), tep v 5 zónách podle % max. tepu, čas na jednotlivých stupních ventilátoru.
+- **DFA-alpha1:** průměr a čas v zónách aerobní / vysoce aerobní / anaerobní, když byl hrudní pás.
 - **Posun tepu:** o kolik % se ve druhé polovině jízdy zhoršil poměr výkon/tep proti první. Pod 5 % je dobré. Vyšší hodnota znamená, že tep při stejném výkonu stoupal (únava, teplo, málo pití).
 - **Soubory:** každá jízda se uloží jako CSV do `%APPDATA%\AntFan\jizdy\RRRR-MM-DD_HHMM.csv` (oddělovač středník, otevře se v Excelu). Konec po dofukování, kdy se už nešlapalo, se odřízne. Rozjetá jízda se uloží i při zavření programu.
 - **Starší jízdy:** **Nastavení → Jízdy** ukáže seznam posledních jízd. Dvojklikem otevřete jejich shrnutí.

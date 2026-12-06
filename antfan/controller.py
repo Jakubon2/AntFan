@@ -14,6 +14,10 @@
 - Předstih (volitelný): když okamžitý výkon drží nad prahem vyššího stupně
   celé "lead_s" sekundy, stupeň se zvýší hned, bez čekání na průměr.
   Snižování zůstává pomalé.
+- Rozjetí (volitelné): na začátku jízdy ventilátor stojí, dokud průměrný
+  výkon i tep nedosáhnou zadaného minima (např. 50 W a 100 bpm). Tep v klidu
+  tak ventilátor nespustí dřív, než se opravdu jede. Pak už řídí prahy
+  a po konci jízdy (bez dat) se rozjetí čeká znovu.
 - Dofukování: po skončení šlapání ventilátor ještě chvíli běží na zvoleném
   stupni a teprve pak se vypne.
 - Výkon chodí z ANT+ s každou zprávou (~4× za s); konec šlapání pozná
@@ -69,6 +73,9 @@ class ControlConfig:
     wind_floor: bool = True         # vítr: minimum podle výkonu a tepu
     lead_enabled: bool = False      # předstih při nástupu výkonu
     lead_s: float = 3.0
+    start_gate: bool = True         # na začátku jízdy čekat na rozjetí
+    start_min_power: int = 50       # W; 0 = nepožadovat
+    start_min_hr: int = 0           # bpm; 0 = nepožadovat
 
     def power_levels(self) -> list[int]:
         if self.threshold_mode == "relative":
@@ -162,6 +169,11 @@ class Controller:
         self._wind_out = PctLimiter()
         self._raw_pct = 0.0
         self._lead_win: deque[tuple[float, int | None]] = deque()
+        # rozjetí: které senzory jedou (App nastaví podle vybraných senzorů;
+        # None = podmínku použít, jen když od senzoru už přišla data)
+        self.expect_power: bool | None = None
+        self.expect_hr: bool | None = None
+        self.gate_open = False
 
     def feed(self, kind: str, value: int, cadence: int | None = None, now: float | None = None):
         now = time.monotonic() if now is None else now
@@ -193,6 +205,27 @@ class Controller:
         if pl >= hold:
             return pl, _("výkon") if not self.lead_active else _("předstih")
         return hold, _("tep drží stupeň")
+
+    def _gate(self) -> str | None:
+        """Rozjetí: None = ventilátor smí běžet, jinak důvod, proč ještě stojí."""
+        c = self.cfg
+        if self.gate_open or not c.start_gate:
+            return None
+        parts, ok = [], True
+        need_p = self.expect_power if self.expect_power is not None else self._last_power is not None
+        need_h = self.expect_hr if self.expect_hr is not None else self._last_hr is not None
+        if c.start_min_power > 0 and need_p:
+            p = self.power_smoothed
+            ok &= p is not None and p >= c.start_min_power
+            parts.append(_("výkon {v}/{m} W").format(v="–" if p is None else f"{p:.0f}", m=c.start_min_power))
+        if c.start_min_hr > 0 and need_h:
+            h = self.hr_smoothed
+            ok &= h is not None and h >= c.start_min_hr
+            parts.append(_("tep {v}/{m} bpm").format(v="–" if h is None else f"{h:.0f}", m=c.start_min_hr))
+        if ok:
+            self.gate_open = True
+            return None
+        return _("čekám na rozjetí: ") + ", ".join(parts)
 
     def _lead(self, now: float, thresholds: list[int]) -> int:
         """Předstih: celé okno lead_s nad prahem vyššího stupně => zvýšit hned."""
@@ -253,9 +286,13 @@ class Controller:
 
         if self._last_any == 0.0 or now - self._last_any > c.no_data_s:
             raw, reason = min(c.no_data_level, n), _("žádná data ze senzorů")
+            self.gate_open = False
         else:
             raw, reason = self._combine(self.power_smoothed is not None,
                                         self.hr_smoothed is not None)
+            wait = self._gate()
+            if wait is not None:
+                raw, reason = 0, wait
         raw = min(raw, n)
         self._raw_level = raw
         if raw > 0:
@@ -327,6 +364,12 @@ class Controller:
             return p_up, p_keep, p_txt
         return p_up, hold, _("tep drží rychlost")
 
+    def _gate_pct(self, now: float) -> str | None:
+        wait = self._gate()
+        if wait is not None:  # dokud stojí, nerozbíhat ani vnitřní výstupy
+            self._out.out = self._wind_out.out = 0.0
+        return wait
+
     def _tick_pct(self, now: float) -> int:
         c, n = self.cfg, self.max_level
         rate = max(0.1, float(c.smooth_down_pct_s))
@@ -343,6 +386,10 @@ class Controller:
             raw = level_to_pct(min(c.no_data_level, n), n)
             self._out.out = self._wind_out.out = raw
             reason = _("žádná data ze senzorů")
+            self.wind_pct_now = None
+            self.gate_open = False
+        elif self._gate_pct(now) is not None:
+            raw, reason = 0.0, self._gate_pct(now)
             self.wind_pct_now = None
         elif c.source_mode == "wind":
             v = self.speed_smoothed

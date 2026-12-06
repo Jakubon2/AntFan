@@ -1,8 +1,9 @@
 """Lišta navrchu: malý proužek přes Rouvy a jiné aplikace.
 
 Neopakuje výkon, tep ani rychlost (ty ukazuje Rouvy). Ukazuje stupeň
-ventilátoru s důvodem, volitelně % max. tepu nebo tepovou zónu a upozornění
-(pití, baterie, výpadek příjmu, ventilátor).
+ventilátoru s důvodem, volitelně % max. tepu nebo tepovou zónu, DFA-alpha1
+z hrudního pásu barevně podle zóny a upozornění (pití, baterie, výpadek
+příjmu, ventilátor).
 
   * overlay_state(app) – jednoduchý stav z App, bez tkinteru (unit testy),
   * Overlay – okno (Toplevel bez rámečku); stav drží App a config, okno se
@@ -20,6 +21,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import config as config_mod
+from . import hrv
 from .i18n import _, N_
 
 SECOND_OPTS = [("hr_pct", N_("% max. tepu")), ("zone", N_("Tepová zóna")), ("none", N_("Nic"))]
@@ -108,8 +110,21 @@ def overlay_state(app, now: float | None = None) -> dict:
     if not sim and fan_used and cfg.fan.ip and not app.fan_ok:
         alerts.append(_("Ventilátor neodpovídá"))
 
+    dfa_text, dfa_zone = "", None
+    alpha = getattr(app, "dfa_alpha", None)
+    if monitoring and alpha is not None and getattr(cfg, "overlay_dfa", True):
+        dfa_text = dfa_label(alpha)
+        dfa_zone = hrv.zone(alpha)
+
     return {"level": level, "auto": auto, "level_text": level_text, "reason": reason,
-            "second": second, "alerts": alerts}
+            "second": second, "alerts": alerts, "dfa": dfa_text, "dfa_zone": dfa_zone}
+
+
+def dfa_label(alpha: float) -> str:
+    """„α1 0,82“ – desetinná čárka podle jazyka."""
+    v = f"{alpha:.2f}"
+    from . import i18n
+    return "α1 " + (v if i18n.current() == "en" else v.replace(".", ","))
 
 
 def next_level(auto: bool, manual: int, max_level: int):
@@ -198,10 +213,13 @@ class Overlay:
         self.lbl_reason.pack(side="left", anchor="s", pady=(0, 2))
         self.lbl_second = tk.Label(inner, text="", bg=p["BG"], fg=p["HR"], font=small)
         self.lbl_second.pack(side="left", anchor="s", pady=(0, 2))
+        self.lbl_dfa = tk.Label(inner, text="", bg=p["BG"], fg=p["TEXT"], font=small)
+        self.lbl_dfa.pack(side="left", anchor="s", pady=(0, 2))
         self.lbl_alert = tk.Label(inner, text="", bg=p["BG"], fg=p["BAD"], font=small)
         self.lbl_alert.pack(side="left", anchor="s", pady=(0, 2))
         self._colors = p
-        for wd in (w, frame, inner, self.lbl_level, self.lbl_reason, self.lbl_second, self.lbl_alert):
+        for wd in (w, frame, inner, self.lbl_level, self.lbl_reason, self.lbl_second, self.lbl_dfa,
+                   self.lbl_alert):
             wd.bind("<ButtonPress-1>", self._on_press)
             wd.bind("<B1-Motion>", self._on_motion)
             wd.bind("<ButtonRelease-1>", self._on_release)
@@ -294,6 +312,8 @@ class Overlay:
         # mezery a tečka v textu místo padx: prázdný label pak nezabírá místo
         self._set(self.lbl_reason, f" · {st['reason']}" if st["reason"] else "")
         self._set(self.lbl_second, f"   {st['second']}" if st["second"] else "")
+        self._set(self.lbl_dfa, f"   {st['dfa']}" if st["dfa"] else "",
+                  hrv.ZONE_COLORS.get(st["dfa_zone"], p["TEXT"]))
         alert = st["alerts"][0] if st["alerts"] else ""
         if len(st["alerts"]) > 1:
             alert += f"  +{len(st['alerts']) - 1}"
@@ -343,6 +363,7 @@ def build_settings(app, p):
     app._ov_size = tk.StringVar(value=c.overlay_size)
     app._ov_second = tk.StringVar(value=c.overlay_second)
     app._ov_alerts = tk.BooleanVar(value=c.overlay_alerts_only)
+    app._ov_dfa = tk.BooleanVar(value=getattr(c, "overlay_dfa", True))
     for title, var, opts in ((_("Velikost"), app._ov_size, SIZES), (_("Druhé číslo"), app._ov_second, SECOND_OPTS)):
         row = tk.Frame(box, bg=_c("BG"))
         row.pack(fill="x", pady=(4, 0))
@@ -353,6 +374,9 @@ def build_settings(app, p):
                             command=lambda: apply(app)).pack(side="left", padx=(0, 10))
     ttk.Checkbutton(box, text=_("Jen upozornění (jinak skrytá, při upozornění se na 20 s ukáže)"),
                     variable=app._ov_alerts, command=lambda: apply(app)).pack(anchor="w", pady=(4, 0))
+    ttk.Checkbutton(box, text=_("DFA-alpha1 z hrudního pásu (zelená aerobní, žlutá vysoce aerobní, "
+                                "červená anaerobní zóna)"),
+                    variable=app._ov_dfa, command=lambda: apply(app)).pack(anchor="w", pady=(2, 0))
     ttk.Button(box, text=_("Vrátit lištu do rohu"), command=app.overlay.reset_position).pack(
         anchor="w", pady=(8, 0))
 
@@ -365,5 +389,6 @@ def apply(app):
         c.overlay_size = app._ov_size.get()
         c.overlay_second = app._ov_second.get()
         c.overlay_alerts_only = bool(app._ov_alerts.get())
+        c.overlay_dfa = bool(app._ov_dfa.get())
     config_mod.save(c)
     app.overlay.sync()

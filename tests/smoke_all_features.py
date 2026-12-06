@@ -30,6 +30,34 @@ def rep(tag):
     except Exception as e: web = f"ERR {e}"
     print(tag, "| ctrl", a.controller.level, a.controller.pct, a.controller.reason, "| speed", a.controller.speed_now,
           "| overlay", st["level_text"], st["reason"], st["second"], st["alerts"], "| web", web, "| batt", a.battery, flush=True)
+def preload_dfa():  # 150 s RR do minulosti, ať je DFA vidět hned (jinak až po 90 s jízdy)
+    import random, time as _t
+    from antfan.hrv import SimRR
+    a.dfa.reset()
+    sr, now = SimRR(random.Random(7)), _t.monotonic()
+    t = now - 150
+    while t < now:
+        rr = sr.next(140, 0.6); t += rr / 1000; a.dfa.add([rr], t)
+    a.dfa._last_calc = -1e9
+at(25, preload_dfa)
+def dfa_check():
+    st = overlay.overlay_state(a)
+    lbl = getattr(a.overlay, "lbl_dfa", None)
+    print("dbg", a.backend.state, a.dfa.beats, a.dfa.artifact_pct, len(a.dfa._rr), a.controller.reason, flush=True)
+    print("dfa", a.dfa_alpha, st["dfa"], st["dfa_zone"], "label", lbl.cget("text") if lbl else None,
+          lbl.cget("fg") if lbl else None, "rec", a.ride_rec.samples[-1].dfa if a.ride_rec else None, flush=True)
+    seen["dfa"] = st["dfa_zone"]
+at(35, dfa_check)
+def summary_dfa():
+    import datetime as dt
+    from antfan import ride
+    rec = ride.RideRecorder(dt.datetime.now())
+    for i in range(400):
+        rec.add(float(i), 200, 200, 85, 140, 1, 250, 185, 0.9 if i < 200 else 0.4)
+    w = a.show_ride_summary(ride.compute(rec.samples, rec.start))
+    print("summary dfa tile:", a._summary_values.get("Ø DFA α1") or a._summary_values.get("Avg DFA α1"), flush=True)
+    w.destroy(); a._summary_win = a._summary_state = None
+at(37, summary_dfa)
 for s in (12, 20, 30, 40, 50): at(s, lambda s=s: rep(f"t={s}"))
 def theme():
     a.theme_var.set("dark"); a.on_theme(); print("rebuild ok, overlay win:", bool(a.overlay.win) if hasattr(a.overlay, "win") else "?")

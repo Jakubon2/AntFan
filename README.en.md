@@ -115,16 +115,20 @@ If one source is missing, the other is used automatically.
 - **Thresholds** (Settings → Control) in **% FTP / % max HR** (default 30 / 60 / 85 % FTP and 55 / 70 / 82 % max HR) or in **W / bpm**.
 - **Smooth speed** (Settings → Control → Output): instead of levels, speed rises linearly from the min. % at the 1st threshold to 100 % at the last one.
 - **Behavior:** hysteresis, smoothing, delay before stepping down, **lead** (step up right away when instant power stays above the next threshold), **cooldown** after the workout (default 3 min at level 1) and the level with no sensor data.
+- **Start** (on by default, Settings → Behavior): at the beginning of a ride the fan stays off until average power and HR reach the given minimum (default 50 W, HR not required; 0 = not required). Resting HR therefore does not start the fan before you actually ride. After that the thresholds take over.
 - **Simulation** (Settings → Diagnostics) generates fake sensors and a fan to try the rules.
 
 ## More features
 
 - **Phone control:** values and the **Auto | Off | 1–3** switch on a phone on the same Wi-Fi, nothing to install. Click **Phone on**, scan the QR code or open `http://<PC IP>:8686/m/<key>`. On Windows allow **private networks**; on macOS enable AntFan in **System Settings → Privacy & Security → Local Network**. The address contains a random key; **New key** invalidates it. The page language follows the app setting, or the phone's language when set to System. API: `GET /m/<key>/api/state`, `POST /m/<key>/api/level` with `{"level": "auto"}` or `{"level": 2}`.
 - **Drink reminder** (off by default, Settings → Drinking): a subtle "Drink · about 150 ml" bar during the ride, based on ride time, power and room temperature. Rough values only.
-- **Overlay bar** (off by default): a small strip on top of Rouvy with the fan level, reason and alerts. Click the level to cycle Auto → 1 → 2 → … → Off, drag to move. Rouvy must run in borderless/windowed mode.
+- **Overlay bar** (off by default): a small strip on top of Rouvy with the fan level, reason, DFA-alpha1 and alerts. Click the level to cycle Auto → 1 → 2 → … → Off, drag to move. Rouvy must run in borderless/windowed mode.
 - **Profiles:** each profile has its own FTP, max HR, thresholds, mode and behavior. Switch via "Profile: …" in the ride window or Settings → Control.
-- **Ride summary:** after **Stop** (rides of 5+ minutes): duration, avg/max power, NP, IF, TSS, work in kJ, avg/max HR, cadence, time in power zones (Coggan, 7 zones) and HR zones (5), time per fan level and **HR drift** (decoupling). Every ride is saved as CSV in `%APPDATA%\AntFan\jizdy\` (macOS: `~/Library/Application Support/AntFan/jizdy/`). **Settings → Rides** lists past rides.
+- **Ride summary:** after **Stop** (rides of 5+ minutes): duration, avg/max power, NP, IF, TSS, work in kJ, avg/max HR, cadence, time in power zones (Coggan, 7 zones) and HR zones (5), time per fan level, **DFA-alpha1** average and time in its zones, and **HR drift** (decoupling). Every ride is saved as CSV in `%APPDATA%\AntFan\jizdy\` (macOS: `~/Library/Application Support/AntFan/jizdy/`). **Settings → Rides** lists past rides.
 - **Appearance:** light / dark / system theme and language (System / Čeština / English).
+
+## DFA-alpha1
+An intensity marker from heart rate variability, computed from the exact beat times sent by a **chest strap** (ANT+ or Bluetooth; wrist optical sensors cannot do it). It is around 1 at rest and easy riding and drops as intensity rises: **≥ 0.75 green** (aerobic, below the aerobic threshold), **0.50–0.74 yellow** (high aerobic, between thresholds), **< 0.50 red** (anaerobic). It uses the last 2 minutes of beats, so it appears about 1.5–2 minutes after the start and updates every 5 s. With more than 5 % missed or extra beats (poor strap contact) no value is shown. It is shown on the overlay bar, saved in the ride CSV (column `dfa_a1`) and summarized after the ride. It is a guide, not a lab test.
 
 ## Troubleshooting
 

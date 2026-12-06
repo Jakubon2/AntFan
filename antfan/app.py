@@ -24,7 +24,7 @@ from tkinter import messagebox, ttk
 
 from . import __version__
 from . import config as config_mod
-from . import drink, overlay, qr, usb_diag, web
+from . import drink, hrv, overlay, qr, usb_diag, web
 from .ant_backend import FE_TYPE, HR_TYPE, MAX_CHANNELS, PM_TYPE, AntBackend, FoundDevice, SimulatedBackend, base_type
 from .ble_backend import make_backend
 from .controller import Controller
@@ -216,6 +216,9 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
         self.web_error = ""
         self.web_on = self.cfg.web_autostart  # zapíná se tlačítkem Mobil, trvale jen volbou v Nastavení
         self._web_last = 0.0
+        self.dfa = hrv.DfaTracker()  # DFA-alpha1 z RR intervalů hrudního pásu
+        self.dfa_alpha: float | None = None
+        self._dfa_logged = 0.0
         self.drink = drink.DrinkTracker(self.cfg.drink_enabled, self.cfg.drink_temp_c,
                                         self.cfg.drink_interval_min)  # připomínka pití
         self._drink_job = None
@@ -750,6 +753,8 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
             (_("Bez dat ze senzorů stupeň"), c.no_data_level, "", "e_nodata_lvl"),
             (_("…po"), c.no_data_s, "s", "e_nodata_s"),
             (_("Předstih: výkon nad prahem"), c.lead_s, "s", "e_lead_s"),
+            (_("Rozjetí: zapnout od výkonu"), c.start_min_power, "W", "e_start_p"),
+            (_("…a od tepu"), c.start_min_hr, "bpm", "e_start_h"),
         ]
         for i, (label, val, unit, attr) in enumerate(rows):
             ttk.Label(g, text=label).grid(row=i, column=0, sticky="w", pady=2)
@@ -760,12 +765,17 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
         self.lead_var = tk.BooleanVar(value=c.lead_enabled)
         ttk.Checkbutton(p, text=_("Předstih: při nástupu výkonu zvýšit stupeň hned"),
                         variable=self.lead_var, command=self.on_apply).pack(anchor="w", pady=(8, 0))
+        self.gate_var = tk.BooleanVar(value=c.start_gate)
+        ttk.Checkbutton(p, text=_("Rozjetí: na začátku jízdy zapnout ventilátor až od zadaného výkonu a tepu"),
+                        variable=self.gate_var, command=self.on_apply).pack(anchor="w", pady=(2, 0))
         self.lbl_beh_err = self._lbl(p, "", fg=BAD, font=self.fonts.body, anchor="w")
         self.lbl_beh_err.pack(fill="x", pady=(8, 0))
         self._lbl(p, _("Hystereze: stupeň klesne, až hodnota spadne o tolik pod práh. Prodleva: jak dlouho "
                      "musí být pod prahem. Chytrý režim navíc drží stupeň podle tepu, takže ventilátor "
                      "nezpomalí v krátkém odpočinku mezi intervaly. Předstih: když okamžitý výkon drží "
-                     "nad prahem vyššího stupně zadaný počet sekund, stupeň naskočí hned, ne až po průměru."),
+                     "nad prahem vyššího stupně zadaný počet sekund, stupeň naskočí hned, ne až po průměru. "
+                     "Rozjetí: ventilátor se na začátku jízdy nezapne, dokud průměrný výkon i tep "
+                     "nedosáhnou zadaného minima (0 = nepožadovat). Pak už řídí prahy."),
                   anchor="w", justify="left", wraplength=int(440 * self.px)).pack(fill="x", pady=(4, 0))
 
     # --- Vzhled
@@ -962,6 +972,9 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
             vitr_ui.read_control_section(self, c)
             c.lead_s = max(1.0, min(10.0, float(self.e_lead_s.get().replace(",", "."))))
             c.lead_enabled = self.lead_var.get()
+            c.start_min_power = max(0, min(1000, int(self.e_start_p.get())))
+            c.start_min_hr = max(0, min(220, int(self.e_start_h.get())))
+            c.start_gate = self.gate_var.get()
         except ValueError as e:
             msg = _("Zadejte čísla.") if str(e).startswith(("invalid literal", "could not convert")) else str(e)
             self.lbl_ctrl_err.configure(text=_("Neuloženo: {msg}").format(msg=msg))
@@ -1037,8 +1050,13 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
             return
         self._ant_error = False
         self.controller.reset()
+        types = {base_type(d.device_type) for d in devs}
+        self.controller.expect_power = bool(types & {11, 17})
+        self.controller.expect_hr = 120 in types
         self.history.clear()
         self.drink.reset()
+        self.dfa.reset()
+        self.dfa_alpha = None
         self.backend.start_monitor(devs)
 
     def on_stop(self):
@@ -1300,6 +1318,8 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
             "level": desired,
             "reason": reason,
             "pct": ctrl.pct,
+            "dfa": None if self.dfa_alpha is None else round(self.dfa_alpha, 2),
+            "dfa_zone": hrv.zone(self.dfa_alpha),
             "auto": self.auto_var.get(),
             "manual": self.manual_level,
             "max_level": self.cfg.fan.max_level,
@@ -1450,6 +1470,10 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
                     if not (base_type(key[1]) == FE_TYPE and now - self._last_pm_value < 3.0):
                         self.controller.feed(vkind, value, cad)
                     tree_dirty = True
+                elif kind == "rr":  # RR intervaly z hrudního pásu => DFA-alpha1
+                    _u, key, rr = ev
+                    if key in self.selected:
+                        self.dfa.add(rr, time.monotonic())
                 elif kind == "battery":
                     self._batt_on_event(ev)
                     tree_dirty = True
@@ -1592,6 +1616,14 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
         now = time.monotonic()
         ctrl = self.controller
         auto_level = ctrl.tick(now)
+        if self.backend.state == "monitoring":
+            self.dfa_alpha = self.dfa.update(now)
+            if self.dfa_alpha is not None and now - self._dfa_logged >= 60:
+                self._dfa_logged = now
+                log.info("DFA-alpha1 %.2f (%s), %d úderů, artefakty %.1f %%", self.dfa_alpha,
+                         hrv.zone(self.dfa_alpha), self.dfa.beats, self.dfa.artifact_pct or 0.0)
+        else:
+            self.dfa_alpha = None
         desired = auto_level if self.auto_var.get() else self.manual_level
         if self.backend.state == "monitoring" or not self.auto_var.get():
             self.fan_worker.set_desired(desired, ctrl.pct if self.auto_var.get() else None)

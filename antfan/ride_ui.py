@@ -16,7 +16,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-from . import ride
+from . import hrv, ride
 from .i18n import _
 
 log = logging.getLogger("antfan.ride")
@@ -74,7 +74,7 @@ class RideMixin:
                 self._ride_cooling = False
             c = self.cfg.control
             self.ride_rec.add(now, ctrl.power_now, ctrl.power_smoothed, ctrl.cadence_now, ctrl.hr_now,
-                              self._ride_level(), c.ftp, c.hr_max)
+                              self._ride_level(), c.ftp, c.hr_max, getattr(self, "dfa_alpha", None))
             cooling = ctrl.reason.startswith(_("dofukování"))
             if self._ride_cooling and not cooling and getattr(ctrl, "_raw_level", 0) <= 0:
                 self._ride_finish()
@@ -160,6 +160,9 @@ class RideMixin:
             (_("Max. tep"), _num(stats.max_hr, unit="bpm"), A.HR),
             (_("Posun tepu"), _num(dec, "{:+.1f}", "%"), A.TEXT if dec is None or dec < 5 else A.BAD),
         ]
+        if stats.avg_dfa is not None:
+            items.append((_("Ø DFA α1"), _num(stats.avg_dfa, "{:.2f}"),
+                          hrv.ZONE_COLORS[hrv.zone(stats.avg_dfa)]))
         cols = 4
         for i in range(cols):
             tiles.columnconfigure(i, weight=1, uniform="st")
@@ -190,6 +193,10 @@ class RideMixin:
             self._zone_bars(right, _("Čas v zónách tepu"), rows, A.HR, bar_w)
         rows = [(_("Vyp") if i == 0 else _("Stupeň {i}").format(i=i), s) for i, s in enumerate(stats.fan_levels)]
         self._zone_bars(left if stats.has_power else right, _("Stupně ventilátoru"), rows, A.FAN, bar_w)
+        if stats.dfa_zones:
+            rows = [(_(hrv.ZONE_NAMES[z]), sec) for z, sec in zip(ride.DFA_ZONES, stats.dfa_zones)]
+            self._zone_bars(right, _("Čas v zónách DFA α1"), rows,
+                            [hrv.ZONE_COLORS[z] for z in ride.DFA_ZONES], bar_w)
         dec_box = right if stats.has_power else left
         lbl(dec_box, _("Posun tepu"), fg=A.TEXT, font=f.body_b, anchor="w").pack(fill="x", pady=(12, 2))
         lbl(dec_box, ride.decoupling_text(dec), anchor="w", justify="left",
@@ -229,7 +236,7 @@ class RideMixin:
             cv.create_rectangle(x0, y - rh * 0.28, x0 + span, y + rh * 0.28, fill=A.SURFACE, outline="")
             if sec > 0:
                 cv.create_rectangle(x0, y - rh * 0.28, x0 + max(2, span * sec / bmax), y + rh * 0.28,
-                                    fill=color, outline="")
+                                    fill=color[i] if isinstance(color, list) else color, outline="")
             cv.create_text(width, y, text=f"{ride.fmt_duration(sec)} · {sec / total * 100:.0f} %",
                            anchor="e", fill=A.TEXT if sec else A.FAINT, font=f.small)
         return cv

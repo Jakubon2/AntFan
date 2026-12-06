@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from . import usb_diag
 from .battery import BatteryTracker, page_common, page_hr
+from .hrv import AntRR, SimRR
 from .rx import GapClassifier, RxMonitor, decode_speed
 from .i18n import _, N_
 
@@ -464,8 +465,13 @@ class AntBackend:
 
                 dev.on_device_data = on_hr
 
-                def handle(data, mon=mon):
+                rrx = AntRR()
+
+                def handle(data, mon=mon, key=key, rrx=rrx):
                     mon.on_page(data, time.monotonic())
+                    rr = rrx.feed(data)  # RR intervaly pro DFA-alpha1
+                    if rr:
+                        self.events.put(("rr", key, rr))
             else:
                 cls = FitnessEquipment if d.device_type == FE_TYPE else PowerMeter
                 dev = cls(node, device_id=dev_num)
@@ -583,6 +589,7 @@ class SimulatedBackend:
             hr = 95.0
             ev = 0
             speed = 0.0
+            sim_rr: dict = {}
             while self._alive(gen):
                 now = time.monotonic()
                 t = now - t0
@@ -600,6 +607,12 @@ class SimulatedBackend:
                 speed += (target_v - speed) * (0.04 if target_v < speed else 0.08)
                 target_hr = 90 + power * 0.28
                 hr += (target_hr - hr) * 0.03
+                # RR intervaly z hrudního pásu (DFA-alpha1)
+                for d in devices:
+                    if d.device_type == HR_TYPE:
+                        rr = sim_rr.setdefault(d.key, SimRR()).beats(now, t, hr)
+                        if rr:
+                            self.events.put(("rr", d.key, rr))
                 # simulace rádia: ~3 % ztracených zpráv a každých 75 s výpadek 4 s
                 radio_gap = 40 <= t % 75 < 44
                 # baterie: každé 4 s; trenažér po 15 s klesne na „slabá“

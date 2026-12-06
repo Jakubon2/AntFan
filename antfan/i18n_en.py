@@ -136,8 +136,15 @@ EN = {
     "…po": "…after",
     "Předstih: výkon nad prahem": "Lead: power above threshold",
     "Předstih: při nástupu výkonu zvýšit stupeň hned": "Lead: step up immediately when power surges",
-    "Hystereze: stupeň klesne, až hodnota spadne o tolik pod práh. Prodleva: jak dlouho musí být pod prahem. Chytrý režim navíc drží stupeň podle tepu, takže ventilátor nezpomalí v krátkém odpočinku mezi intervaly. Předstih: když okamžitý výkon drží nad prahem vyššího stupně zadaný počet sekund, stupeň naskočí hned, ne až po průměru.":
-        "Hysteresis: the level drops once the value falls this far below the threshold. Delay: how long it must stay below. Smart mode also holds the level by HR, so the fan does not slow down during short rests between intervals. Lead: when instant power stays above the next level's threshold for the given seconds, the level steps up right away instead of waiting for the average.",
+    "Rozjetí: zapnout od výkonu": "Start: switch on from power",
+    "…a od tepu": "…and from HR",
+    "Rozjetí: na začátku jízdy zapnout ventilátor až od zadaného výkonu a tepu":
+        "Start: at the beginning of a ride switch the fan on only from the given power and HR",
+    "čekám na rozjetí: ": "waiting for the start: ",
+    "výkon {v}/{m} W": "power {v}/{m} W",
+    "tep {v}/{m} bpm": "HR {v}/{m} bpm",
+    "Hystereze: stupeň klesne, až hodnota spadne o tolik pod práh. Prodleva: jak dlouho musí být pod prahem. Chytrý režim navíc drží stupeň podle tepu, takže ventilátor nezpomalí v krátkém odpočinku mezi intervaly. Předstih: když okamžitý výkon drží nad prahem vyššího stupně zadaný počet sekund, stupeň naskočí hned, ne až po průměru. Rozjetí: ventilátor se na začátku jízdy nezapne, dokud průměrný výkon i tep nedosáhnou zadaného minima (0 = nepožadovat). Pak už řídí prahy.":
+        "Hysteresis: the level drops once the value falls this far below the threshold. Delay: how long it must stay below. Smart mode also holds the level by HR, so the fan does not slow down during short rests between intervals. Lead: when instant power stays above the next level's threshold for the given seconds, the level steps up right away instead of waiting for the average. Start: at the beginning of a ride the fan stays off until average power and HR reach the given minimum (0 = not required). After that the thresholds take over.",
     "Tmavý motiv méně oslňuje při jízdě v šeru.": "The dark theme is easier on the eyes when riding in dim light.",
     "Podle systému: řídí se nastavením ": "System: follows the setting in ",
     "macOS (Nastavení systému → Vzhled).": "macOS (System Settings → Appearance).",
@@ -592,4 +599,12 @@ EN = {
     "Vyberte ventilátor a klikněte na Použít vybraný.": "Select a fan and click Use selected.",
     "Na účtu není žádný ventilátor. Vyberte zařízení ručně.": "There is no fan on the account. Select a device manually.",
     "Nečekaná chyba: {e}": "Unexpected error: {e}",
+    # --- DFA-alpha1
+    "aerobní": "aerobic",
+    "vysoce aerobní": "high aerobic",
+    "anaerobní": "anaerobic",
+    "DFA-alpha1 z hrudního pásu (zelená aerobní, žlutá vysoce aerobní, červená anaerobní zóna)":
+        "DFA-alpha1 from the chest strap (green aerobic, yellow high aerobic, red anaerobic zone)",
+    "Ø DFA α1": "Avg DFA α1",
+    "Čas v zónách DFA α1": "Time in DFA α1 zones",
 }

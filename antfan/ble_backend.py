@@ -30,6 +30,7 @@ import time
 import zlib
 from collections import deque
 
+from .hrv import SimRR, parse_ble_rr
 from .ant_backend import (BLE_OFFSET, FE_TYPE, HR_TYPE, PM_TYPE, AntBackend, FoundDevice,
                           SimulatedBackend, is_ble)
 from .i18n import _
@@ -587,6 +588,9 @@ class BleBackend:
                     hr = parse_hr(data)
                     if hr is not None:
                         self.events.put(("value", key, "hr", hr, None))
+                    rr = parse_ble_rr(data)  # RR intervaly pro DFA-alpha1
+                    if rr:
+                        self.events.put(("rr", key, rr))
                 elif t == BLE_PM_TYPE:
                     cp = parse_cp(data)
                     if cp is not None and 0 <= cp["power"] <= 3000:
@@ -665,6 +669,7 @@ class SimulatedBleBackend:
         def run():
             hr = 100.0
             t0 = time.monotonic()
+            sim_rr: dict = {}
             while self._alive(gen):
                 hr += random.gauss(0, 0.8) + (130 - hr) * 0.02
                 power = int(max(0, 190 + 90 * math.sin((time.monotonic() - t0) / 14)))
@@ -674,6 +679,10 @@ class SimulatedBleBackend:
                     self._rx[d.key].on_notify(time.monotonic())
                     if d.device_type == BLE_HR_TYPE:
                         self.events.put(("value", d.key, "hr", int(hr), None))
+                        rr = sim_rr.setdefault(d.key, SimRR()).beats(time.monotonic(),
+                                                                    time.monotonic() - t0, hr)
+                        if rr:
+                            self.events.put(("rr", d.key, rr))
                     else:
                         self.events.put(("value", d.key, "power", power, 85))
                 time.sleep(1.0)
