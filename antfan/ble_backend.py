@@ -823,6 +823,13 @@ class CombinedBackend:
                 log.exception("rx_quality")
         return out
 
+    def rx_rssi(self) -> dict:
+        """dBm jen z ANT+ (připojené BT zařízení sílu signálu průběžně nehlásí)."""
+        try:
+            return self.ant.rx_rssi()
+        except Exception:  # noqa: BLE001
+            return {}
+
     def rx_diagnosis(self) -> tuple[int, dict[str, int]]:
         all_n, single = self.ant.rx_diagnosis()
         if self.ble is not None:

@@ -263,6 +263,7 @@ h1{font-size:18px;margin:0;font-weight:600}
 .tile{padding:12px 14px 14px;min-width:0}
 .tile+.tile{border-left:1px solid var(--border)}
 .tile.wide{grid-column:1/-1;border-left:0;border-top:1px solid var(--border);display:flex;align-items:flex-end;gap:16px}
+.tile[hidden]{display:none}
 .lab{font-size:14px;color:var(--muted)}
 .big{font-size:clamp(56px,23vw,128px);overflow:hidden;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;
 letter-spacing:-.02em;white-space:nowrap}
@@ -295,6 +296,8 @@ footer{margin-top:auto;color:var(--faint);font-size:13px}
   <div class="tile"><div class="lab">Tep</div><div class="big" id="h">–</div><div class="sub" id="hs"></div></div>
   <div class="tile wide"><div><div class="lab">Ventilátor</div><div class="big" id="f">–</div></div>
     <div class="bars" id="bars"></div><div class="sub" id="fs" style="flex:1;align-self:flex-end"></div></div>
+  <div class="tile wide" id="dt" hidden><div><div class="lab">DFA α1</div><div class="big" id="d">–</div></div>
+    <div class="sub" id="ds" style="flex:1;align-self:flex-end"></div></div>
 </main>
 <div class="drink" id="drink"></div>
 <div class="seg" id="seg"></div>
@@ -343,11 +346,16 @@ function render(s) {
   txt("fs", s.reason);
   Array.prototype.forEach.call($("bars").children, function (b, i) { b.classList.toggle("on", i < s.level); });
   if (pending === null) markSeg(s.auto ? "auto" : s.manual);
+  $("dt").hidden = !s.dfa_show;
+  if (s.dfa_show) {
+    txt("d", s.dfa_text); txt("ds", s.dfa_zone_name);
+    $("d").style.color = s.dfa_color || "var(--faint)";
+  }
   txt("st", s.status); $("dot").style.background = COL[s.status_color] || COL.faint;
   var rx = $("rx"); rx.textContent = "";
   (s.rx || []).forEach(function (r) {
     var e = document.createElement("span");
-    e.textContent = r.name + "  " + (r.q == null ? "…" : r.q + " %");
+    e.textContent = r.name + "  " + (r.q == null ? "…" : r.q + " %") + (r.dbm == null ? "" : " " + r.dbm + " dBm");
     if (r.q != null && r.q < 80) e.className = "bad";
     rx.appendChild(e);
   });

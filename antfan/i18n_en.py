@@ -607,4 +607,8 @@ EN = {
         "DFA-alpha1 from the chest strap (green aerobic, yellow high aerobic, red anaerobic zone)",
     "Ø DFA α1": "Avg DFA α1",
     "Čas v zónách DFA α1": "Time in DFA α1 zones",
+    "počítá se z posledních 2 min tepu": "calculated from the last 2 min of heartbeats",
+    "Podbarvit celou lištu barvou zóny DFA-alpha1 (lépe vidět z dálky)":
+        "Tint the whole bar with the DFA-alpha1 zone colour (easier to see from a distance)",
+    "DFA α1 (0–1,5)": "DFA α1 (0–1.5)",
 }

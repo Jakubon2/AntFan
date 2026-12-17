@@ -59,6 +59,7 @@ class AppConfig:
     overlay_second: str = "hr_pct"  # hr_pct | zone | none
     overlay_alerts_only: bool = False
     overlay_dfa: bool = True  # DFA-alpha1 z hrudního pásu (když je k dispozici)
+    overlay_dfa_bg: bool = False  # celá lišta v barvě zóny DFA-alpha1
     overlay_x: int | None = None  # None = pravý horní roh
     overlay_y: int | None = None
 

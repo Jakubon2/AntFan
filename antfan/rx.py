@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections import Counter, deque
 from .i18n import _, N_
 
@@ -38,6 +39,25 @@ CAUSE_LOG = {
     "pc": "dongle zmeškané zprávy nehlásil, ztratily se cestou do PC (USB, ovladač, vytížený počítač)",
     "unknown": "příčinu dongle neuvedl",
 }
+
+
+def ext_rssi(data) -> int | None:
+    """Síla signálu v dBm z rozšířené zprávy (LIB_CONFIG 0x40), jinak None.
+
+    Za 8 bajty stránky je bajt příznaků, pak ID kanálu (4 B, příznak 0x80)
+    a RSSI (3 B, příznak 0x40: typ měření 0x20, hodnota se znaménkem, práh).
+    """
+    if len(data) < 12:
+        return None
+    flag = data[8]
+    if not flag & 0x40:
+        return None
+    off = 9 + (4 if flag & 0x80 else 0)
+    if len(data) < off + 2 or data[off] != 0x20:
+        return None
+    v = data[off + 1]
+    v = v - 256 if v > 127 else v
+    return v if -127 < v < 20 else None
 
 
 def decode_power(device_type: int, data) -> tuple[int, int, int | None] | None:
@@ -108,18 +128,28 @@ class RxMonitor:
         self._win_search = 0
         self.total_fail = 0
         self.last_gap_cause: str | None = None
+        # časové sloty kanálu: (čas, True = zpráva přišla / False = dongle hlásí, že nepřišla)
+        self._slots: deque[tuple[float, bool]] = deque()
+        self._rssi: deque[tuple[float, int]] = deque()
+        self._win_rssi: list[int] = []
 
     # --------------------------------------------------------------- události donglu
-    def on_event(self, code: int) -> None:
+    def on_event(self, code: int, now: float | None = None) -> None:
         """Událost kanálu: 2 = zpráva od senzoru nepřišla, 8 = ztráta synchronizace."""
         with self._lock:
             if code == 2:
                 self._fails_since_page += 1
                 self._win_fail += 1
                 self.total_fail += 1
+                self._add_slot(time.monotonic() if now is None else now, False)
             elif code == 8:
                 self._search_since_page = True
                 self._win_search += 1
+
+    def _add_slot(self, now: float, ok: bool) -> None:
+        self._slots.append((now, ok))
+        while self._slots and now - self._slots[0][0] > 2 * RATE_WINDOW_S:
+            self._slots.popleft()
 
     def _gap_cause(self, gap: float) -> str:
         """Kde se zprávy během mezery ztratily (podle hlášení donglu)."""
@@ -148,6 +178,13 @@ class RxMonitor:
                 self._times.popleft()
             self.total_pages += 1
             self._win_pages += 1
+            self._add_slot(now, True)
+            rssi = ext_rssi(data)
+            if rssi is not None:
+                self._rssi.append((now, rssi))
+                self._win_rssi.append(rssi)
+                while self._rssi and now - self._rssi[0][0] > RATE_WINDOW_S:
+                    self._rssi.popleft()
             self._win_kinds[data[0]] += 1
             if gap is not None:
                 self._win_max_gap = max(self._win_max_gap, gap)
@@ -189,10 +226,14 @@ class RxMonitor:
             p = self._last_power
             extra = (f", změn čítače {self._win_ev_changes}, stání čítače {self._win_coast}×"
                      f", P={p[0] if p else '-'} W, kad={p[1] if p else '-'}")
+        if self._win_rssi:
+            r = sorted(self._win_rssi)
+            extra += f", RSSI {r[len(r) // 2]} dBm ({r[0]}…{r[-1]})"
         log.info("Příjem %s: %d zpráv/%.1f s (%.0f %%), dongle hlásí zmeškaných %d, ztráta spojení %d×"
                  ", max mezera %.2f s%s, stránky %s",
                  self.label, self._win_pages, span, min(pct, 999), self._win_fail, self._win_search,
                  self._win_max_gap, extra, kinds)
+        self._win_rssi = []
         self._win_fail = 0
         self._win_search = 0
         self._win_start = now
@@ -218,13 +259,37 @@ class RxMonitor:
 
     # --------------------------------------------------------------- pro GUI
     def quality(self, now: float) -> int | None:
-        """Kolik % očekávaných zpráv přišlo za posledních 5 s (None = ještě nevíme)."""
+        """Kolik % zpráv od senzoru přišlo za posledních 5 s (None = ještě nevíme).
+
+        Dongle u každého časového slotu kanálu pošle buď zprávu, nebo hlášení,
+        že nepřišla (EVENT_RX_FAIL). Když to hlásí, počítá se přijato / slotů –
+        to nezávisí na tom, kdy si program zprávy z USB vyzvedl (dřív při
+        vytíženém PC údaj skákal 75–100 %, i když rádio nic neztratilo).
+        Dongle, který zmeškané zprávy nehlásí, a ztráty cestou do PC: počet
+        zpráv proti očekávanému počtu podle periody kanálu.
+        """
         with self._lock:
             window = min(RATE_WINDOW_S, now - self._started)
             if window < 2.0:
                 return None
-            n = sum(1 for t in self._times if now - t <= window)
-        return int(min(100, round(100.0 * n / (window * self.rate_hz))))
+            ok = fail = 0
+            for t, good in self._slots:
+                if now - t <= window:
+                    if good:
+                        ok += 1
+                    else:
+                        fail += 1
+        expected = window * self.rate_hz
+        by_time = 100.0 * ok / expected
+        if self.total_fail and ok + fail >= 0.8 * expected:
+            return int(round(100.0 * ok / (ok + fail)))
+        return int(min(100, round(by_time)))
+
+    def rssi(self, now: float) -> int | None:
+        """Medián síly signálu v dBm za posledních 5 s (None = dongle RSSI nehlásí)."""
+        with self._lock:
+            vals = sorted(v for t, v in self._rssi if now - t <= RATE_WINDOW_S)
+        return vals[len(vals) // 2] if vals else None
 
 
 class GapClassifier:

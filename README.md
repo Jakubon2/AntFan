@@ -251,7 +251,7 @@ Volitelná, **výchozí je vypnuto**. Zapíná se v Nastavení → Pití. Během
 Malý tmavý proužek, který zůstává nad Rouvy a jinými aplikacemi. **Výchozí je vypnuto.** Zapíná se přepínačem „Lišta“ v horní liště okna jízdy nebo v Nastavení → Vzhled.
 
 - Ukazuje jen to, co Rouvy neví: stupeň ventilátoru a za ním důvod („2 · výkon“, „1 · dofukování 1:40“, „ručně 2“). Volitelně druhé číslo: % max. tepu (výchozí), tepová zóna nebo nic.
-- **DFA-alpha1** z hrudního pásu, barevně podle zóny (viz níže). Dá se vypnout v Nastavení → Vzhled.
+- **DFA-alpha1** z hrudního pásu, stejně velkým písmem jako stupeň a barevně podle zóny (viz níže). Dokud hodnota není, je tam „α1 N/A“. Volba **Podbarvit celou lištu barvou zóny** obarví celý proužek, aby byla zóna vidět i z dálky. Obojí v Nastavení → Vzhled.
 - Upozornění jen když jsou: připomínka pití, slabá baterie senzoru, výpadek příjmu, ventilátor neodpovídá.
 - Kliknutím na stupeň přepnete Auto → 1 → 2 → … → Vyp. Přetažením myší lištu posunete, pozice se uloží. Tlačítko „Vrátit lištu do rohu“ ji vrátí doprava nahoru.
 - Velikost Mini nebo Standard. Režim **Jen upozornění**: lišta je skrytá a ukáže se na 20 s, když přijde upozornění.
@@ -268,7 +268,8 @@ Ukazatel intenzity z variability tepu (HRV). Počítá se z přesných časů ú
 
 - Hodnota se počítá z posledních 2 minut, takže se ukáže zhruba 1,5–2 minuty po startu a na změnu intenzity reaguje se zpožděním. Přepočítává se každých 5 s.
 - Vynechané nebo navíc zachycené údery se vyřadí. Když je jich víc než 5 % (pás má špatný kontakt, je suchý), hodnota se nezobrazí, protože by byla nespolehlivá. Pás navlhčete.
-- Zobrazuje se na **liště navrchu**, ukládá se do záznamu jízdy (sloupec `dfa_a1` v CSV) a ve **shrnutí jízdy** je průměr a čas ve třech zónách.
+- Zobrazuje se na **liště navrchu**, na **mobilu** (dlaždice „DFA α1“ s názvem zóny) a v **grafu** okna jízdy (čára v barvě zóny, stupnice 0–1,5). Ukládá se do záznamu jízdy (sloupec `dfa_a1` v CSV) a ve **shrnutí jízdy** je průměr a čas ve třech zónách.
+- Dokud hodnota není spočítaná nebo je nespolehlivá, ukazuje se „N/A“.
 - V režimu Simulace hodnota pomalu prochází všemi třemi zónami, ať jde vyzkoušet zobrazení.
 - Hranice 0,75 a 0,5 odpovídají u většiny lidí aerobnímu a anaerobnímu prahu (Rogers, Gronwald). Je to orientační ukazatel, ne laboratorní měření.
 
@@ -308,7 +309,10 @@ Když nic z toho nepomůže, zapojte dongle do jiného USB portu (ne do hubu) a 
 
 Od této verze AntFan bere výkon z **každé** přijaté zprávy (asi 4× za sekundu), ne jen ze zpráv, kde se změní čítač událostí. Na 0 W přepne, jen když zprávy chodí a čítač 3,5 s stojí, tedy když opravdu nešlapete. Když zprávy na chvíli nechodí vůbec (výpadek příjmu), drží poslední hodnotu až 12 s. U výkonu se pak ukáže „⚠ výpadek příjmu“.
 
-Ve sloupci **Příjem** je vidět, kolik % zpráv od senzoru za posledních 5 s dorazilo. Pod 80 % se zbarví červeně.
+Ve sloupci **Příjem** je vidět, kolik % zpráv od senzoru za posledních 5 s dorazilo. Pod 80 % se zbarví červeně. Když to dongle umí (ANT USB-m ano), je vedle i **síla signálu v dBm**.
+- **% a dBm jsou dvě různé věci.** % říká, kolik zpráv došlo. Při dobrém příjmu je 95–100 % a přiblížením senzoru k anténě se už nezvýší. Síla signálu (dBm) se se vzdáleností mění: kolem −40 dBm je senzor hned u antény, −60 až −70 dBm je v pořádku, pod −80 dBm je slabý.
+- **% kolísá (třeba 75–99 %) a dBm drží:** senzor některé zprávy vůbec neodvysílal. Typicky když je zároveň připojený přes Bluetooth k Rouvy a rádio dělí mezi Bluetooth a ANT+. S tím dongle ani AntFan nic neudělají a krátké poklesy nevadí: výkon i tep se drží.
+- **% klesá a dBm klesá taky:** senzor je daleko nebo je mezi ním a donglem překážka (tělo, rám). Dejte dongle blíž.
 - **Příjem pod ~90 %:** dejte dongle blíž ke kolu. Nejlépe na USB prodlužovačce na zem nebo na stolek k trenažéru, s přímou viditelností. Přední USB porty a USB 3.0 (modré) porty dost ruší, a stejně tak Wi-Fi router nebo ventilátor hned u donglu.
 - **Trenažér vysílá výkon dvakrát**, jako *Powermetr* i jako *Trenažér* se stejným ID. Zkuste vybrat jen jeden z nich a porovnejte příjem a plynulost výkonu.
 - **Kde je problém, napíše AntFan sám** pod seznamem senzorů:
@@ -318,7 +322,7 @@ Ve sloupci **Příjem** je vidět, kolik % zpráv od senzoru za posledních 5 s 
   - *dongle zprávy čekal, ale od senzoru nepřišly*: rádio (senzor, dosah, rušení, Bluetooth spojení senzoru s Rouvy),
   - *dongle ztratil spojení se senzorem*: senzor nevysílal nebo nebyl slyšet,
   - *dongle zmeškané zprávy nehlásil*: senzor vysílal, ale zprávy se ztratily cestou do programu (USB port, ovladač, vytížený počítač). Takový výpadek se v aplikaci počítá jako problém na straně PC.
-- **Pro diagnostiku** AntFan každých 5 s zapíše do `antfan.log` souhrn příjmu každého senzoru (počet zpráv, nejdelší mezera, změny čítače, výkon). Každý výpadek delší než 1,5 s zapíše zvlášť. Po jízdě pošlete log, z něj je přesně vidět, co se dělo.
+- **Pro diagnostiku** AntFan každých 5 s zapíše do `antfan.log` souhrn příjmu každého senzoru (počet zpráv, nejdelší mezera, změny čítače, výkon, síla signálu). Každý výpadek delší než 1,5 s zapíše zvlášť. Po jízdě pošlete log, z něj je přesně vidět, co se dělo.
 
 ### Rouvy (nebo jiná hra) se s AntFanem seká
 AntFan sám procesor skoro nezatěžuje (ve Správci úloh má během jízdy ~0 % CPU). Když se přesto s ním seká obraz nebo celý počítač, bývá příčina v USB nebo ovladačích. Postupně zkuste:

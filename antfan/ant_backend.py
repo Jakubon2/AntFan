@@ -131,6 +131,11 @@ class AntBackend:
         now = time.monotonic()
         return {k: m.quality(now) for k, m in list(self._rx.items())}
 
+    def rx_rssi(self) -> dict[tuple[int, int], int | None]:
+        """Síla signálu v dBm (medián za 5 s), když ji dongle hlásí."""
+        now = time.monotonic()
+        return {k: m.rssi(now) for k, m in list(self._rx.items())}
+
     def rx_diagnosis(self) -> tuple[int, dict[str, int]]:
         return self._gaps.summary(time.monotonic())
 
@@ -449,6 +454,12 @@ class AntBackend:
             self._status(_("Nevybrán žádný senzor"))
             return
         node = self._open_node(attempts)
+        try:  # síla signálu (RSSI) v rozšířených zprávách; dongle bez RSSI to ignoruje
+            from openant.base.message import Message
+
+            node.ant.write_message(Message(Message.ID.LIB_CONFIG, [0x00, 0xC0]))
+        except Exception as e:  # noqa: BLE001
+            log.info("RSSI v ext. zprávách nejde zapnout: %r", e)
 
         rx: dict[tuple[int, int], RxMonitor] = {}
         for d in devices:
@@ -628,20 +639,26 @@ class SimulatedBackend:
                         bev = batt.feed(d.key, page)
                         if bev is not None:
                             self.events.put(bev)
-                for d in devices:
-                    if random.random() < 0.03:
-                        continue
+                for i, d in enumerate(devices):
                     mon = rx[d.key]
+                    if random.random() < 0.03:
+                        mon.on_event(2, now)  # dongle hlásí zmeškanou zprávu
+                        continue
+                    # rozšířená část zprávy: ID kanálu a RSSI (pás blíž než trenažér)
+                    rssi = int(-48 - 8 * i + 5 * math.sin(t / 20) + random.gauss(0, 1.5))
+                    ext = [0xC0, d.device_id & 0xFF, (d.device_id >> 8) & 0xFF, d.device_type, d.trans_type,
+                           0x20, rssi & 0xFF, 0xA0]
                     if d.device_type == HR_TYPE:
-                        mon.on_page([0x04, 0, 0, 0, 0, 0, 0, int(hr)], now)
+                        mon.on_page([0x04, 0, 0, 0, 0, 0, 0, int(hr)] + ext, now)
                         self.events.put(("value", d.key, "hr", int(hr + random.gauss(0, 1)), None))
                         continue
                     if radio_gap:
+                        mon.on_event(2, now)
                         continue
                     if d.device_type == PM_TYPE:
-                        page = [0x10, ev, 0xFF, cad, 0, 0, power & 0xFF, power >> 8]
+                        page = [0x10, ev, 0xFF, cad, 0, 0, power & 0xFF, power >> 8] + ext
                     else:
-                        page = [0x19, ev, cad, 0, 0, power & 0xFF, (power >> 8) & 0x0F, 0]
+                        page = [0x19, ev, cad, 0, 0, power & 0xFF, (power >> 8) & 0x0F, 0] + ext
                     res = mon.on_page(page, now)
                     self._gaps.after_page(mon, list(rx.values()))
                     if res is not None:
@@ -660,6 +677,10 @@ class SimulatedBackend:
     def rx_quality(self) -> dict[tuple[int, int], int | None]:
         now = time.monotonic()
         return {k: m.quality(now) for k, m in list(getattr(self, "_rx", {}).items())}
+
+    def rx_rssi(self) -> dict[tuple[int, int], int | None]:
+        now = time.monotonic()
+        return {k: m.rssi(now) for k, m in list(getattr(self, "_rx", {}).items())}
 
     def rx_diagnosis(self) -> tuple[int, dict[str, int]]:
         g = getattr(self, "_gaps", None)

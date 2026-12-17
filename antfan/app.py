@@ -42,6 +42,7 @@ from .i18n import _, N_, plural
 log = logging.getLogger("antfan")
 
 HISTORY_S = 600  # graf: posledních 10 minut
+DFA_MAX = 1.5    # graf: DFA-alpha1 0–1,5 na celou výšku
 
 # barvy – jedna barva = jeden význam; hodnoty se přepíšou podle motivu (_set_palette)
 LIGHT = dict(BG="#ffffff", SURFACE="#f6f5f2", BORDER="#e3e1db", TEXT="#1f1f1d", MUTED="#6b6a65",
@@ -398,7 +399,8 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
         self.canvas.bind("<Configure>", lambda e: self._draw_chart())
         legend = tk.Frame(r, bg=BG)
         legend.pack(fill="x", padx=16, pady=(0, 8))
-        for text, col in ((_("výkon, W"), POWER), (_("tep, bpm (60–200)"), HR), (_("ventilátor"), FAN)):
+        for text, col in ((_("výkon, W"), POWER), (_("tep, bpm (60–200)"), HR), (_("ventilátor"), FAN),
+                          (_("DFA α1 (0–1,5)"), hrv.ZONE_COLORS[hrv.ZONE_AEROBIC])):
             self._lbl(legend, text, fg=col).pack(side="left", padx=(0, 14))
         self._lbl(legend, _("posledních 10 min"), fg=FAINT).pack(side="right")
         self._build_drink_strip(r)
@@ -532,7 +534,7 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
         cols = ("sel", "type", "id", "value", "rx", "batt")
         self.tree = ttk.Treeview(p, columns=cols, show="headings", selectmode="none", height=7)
         for c, t, wd in (("sel", "", 30), ("type", _("Typ"), 110), ("id", "ID", 70),
-                         ("value", _("Hodnota"), 80), ("rx", _("Příjem"), 70),
+                         ("value", _("Hodnota"), 80), ("rx", _("Příjem"), 120),
                          ("batt", _("Baterie"), 80)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=int(wd * self.px), anchor="center" if c != "type" else "w")
@@ -1283,6 +1285,13 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
         self.root.clipboard_append(url)
         self.lbl_web_status.configure(text=_("Adresa zkopírována."), fg=OK)
 
+    def _rx_rssi(self) -> dict:
+        fn = getattr(self.backend, "rx_rssi", None) if self.backend is not None else None
+        try:
+            return fn() if fn else {}
+        except Exception:  # noqa: BLE001
+            return {}
+
     def _web_publish(self, desired, reason, status, status_col):
         """Snímek stavu pro server (volá _tick v hlavním vlákně)."""
         now = time.monotonic()
@@ -1294,10 +1303,11 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
             rxq = self.backend.rx_quality() if self.backend is not None else {}
         except Exception:  # noqa: BLE001
             rxq = {}
+        rssi = self._rx_rssi()
         rx = []
         for key, q in rxq.items():
             d = self.devices.get(key)
-            rx.append({"name": d.type_name if d else str(key[0]), "q": q})
+            rx.append({"name": d.type_name if d else str(key[0]), "q": q, "dbm": rssi.get(key)})
         hint = self.lbl_ride_hint.cget("text")
         if not self.sim_var.get() and not self.fan_ok:
             hint = (_("Ventilátor nepřipojen. ") + hint).strip()
@@ -1320,6 +1330,11 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
             "pct": ctrl.pct,
             "dfa": None if self.dfa_alpha is None else round(self.dfa_alpha, 2),
             "dfa_zone": hrv.zone(self.dfa_alpha),
+            "dfa_show": overlay.dfa_view(self)[0],
+            "dfa_text": overlay.dfa_number(self.dfa_alpha),
+            "dfa_zone_name": _(hrv.ZONE_NAMES[hrv.zone(self.dfa_alpha)]) if self.dfa_alpha is not None
+            else _("počítá se z posledních 2 min tepu"),
+            "dfa_color": hrv.ZONE_COLORS.get(hrv.zone(self.dfa_alpha)),
             "auto": self.auto_var.get(),
             "manual": self.manual_level,
             "max_level": self.cfg.fan.max_level,
@@ -1503,6 +1518,7 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
             rxq = self.backend.rx_quality() if self.backend is not None else {}
         except Exception:  # noqa: BLE001
             rxq = {}
+        rssi = self._rx_rssi()
         weak = []
         order = sorted(self.devices.values(), key=lambda d: (d.key not in self.selected, base_type(d.device_type) != HR_TYPE,
                                                         d.device_type, d.device_id))
@@ -1516,6 +1532,9 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
                 val = "–"
             q = rxq.get(d.key)
             rx_txt = "" if d.key not in rxq else ("…" if q is None else f"{q} %")
+            dbm = rssi.get(d.key)
+            if rx_txt and dbm is not None:
+                rx_txt += f" · {dbm} dBm"
             tags = ()
             if q is not None and q < 80:
                 tags = ("weak",)
@@ -1539,7 +1558,9 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
             d = self.devices.get(key)
             name = d.type_name if d else str(key[0])
             low = self.batt_low(key)
-            items.append((f"{name}  {'…' if q is None else f'{q} %'}" + (_(" · slabá baterie") if low else ""),
+            dbm = rssi.get(key)
+            items.append((f"{name}  {'…' if q is None else f'{q} %'}" + ("" if dbm is None else f" {dbm} dBm")
+                          + (_(" · slabá baterie") if low else ""),
                           BAD if low or (q is not None and q < 80) else MUTED))
         while len(self.rx_labels) < len(items):
             lb = self._lbl(self.rx_box, "", font=self.fonts.body)
@@ -1675,7 +1696,8 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
 
         if now - self._last_hist >= 1.0:
             self._last_hist = now
-            self.history.append((ctrl.power_smoothed, ctrl.hr_smoothed, vitr_ui.fan_fraction(self, desired)))
+            dfa = self.dfa_alpha if self.backend.state == "monitoring" else None
+            self.history.append((ctrl.power_smoothed, ctrl.hr_smoothed, vitr_ui.fan_fraction(self, desired), dfa))
             self._ride_tick(now)
             self._draw_chart()
             self._refresh_tree()
@@ -1692,7 +1714,7 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
         hist = list(self.history)
         n_lvl = max(1, self.cfg.fan.max_level)
         thr = self.cfg.control.power_levels()[:n_lvl]
-        p_max = max([300, (max(thr) * 1.25 if thr else 0)] + [p for p, _, _ in hist if p is not None])
+        p_max = max([300, (max(thr) * 1.25 if thr else 0)] + [row[0] for row in hist if row[0] is not None])
         p_max = int((p_max + 49) // 50 * 50)
         hr_lo, hr_hi = 60, 200
 
@@ -1740,6 +1762,17 @@ class App(ProfilesMixin, RideMixin, PairingUi, BatteryUIMixin):
 
         line(0, lambda v: v / p_max, POWER)
         line(1, lambda v: (v - hr_lo) / (hr_hi - hr_lo), HR)
+        # DFA-alpha1 (0–1,5), úseky v barvě zóny
+        prev = None
+        for i2, row in enumerate(hist):
+            a = row[3]
+            if a is None:
+                prev = None
+                continue
+            pt = (x_of(i2), pad_t + ph * (1 - max(0.0, min(1.0, a / DFA_MAX))))
+            if prev is not None:
+                cv.create_line(*prev[0], *pt, fill=hrv.ZONE_COLORS[hrv.zone(prev[1])], width=max(1, int(2 * s)))
+            prev = (pt, a)
 
     # ============================================================ konec
     def _cleanup(self):

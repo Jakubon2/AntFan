@@ -58,6 +58,22 @@ def summary_dfa():
     print("summary dfa tile:", a._summary_values.get("Ø DFA α1") or a._summary_values.get("Avg DFA α1"), flush=True)
     w.destroy(); a._summary_win = a._summary_state = None
 at(37, summary_dfa)
+def dfa_view_check():
+    ov = a.overlay
+    js = json.loads(urllib.request.urlopen("http://127.0.0.1:18686/m/testkey/api/state", timeout=3).read())
+    print("web dfa:", js.get("dfa_show"), js.get("dfa_text"), js.get("dfa_zone_name"), js.get("dfa_color"),
+          "| web rx:", js.get("rx"), flush=True)
+    print("overlay fonts: level", ov.lbl_level.cget("font"), "dfa", ov.lbl_dfa.cget("font"), flush=True)
+    print("tree rx:", [a.tree.item(i, "values")[4] for i in a.tree.get_children()], flush=True)
+    print("chart dfa points:", sum(1 for r in a.history if r[3] is not None), flush=True)
+    a.cfg.overlay_dfa_bg = True; ov.update(force=True)
+    print("tint bg:", ov.win.cget("bg"), ov.lbl_dfa.cget("fg"), ov.lbl_dfa.cget("text"), flush=True)
+    a.cfg.overlay_dfa_bg = False; ov.update(force=True)
+    print("untint bg:", ov.win.cget("bg"), ov.lbl_dfa.cget("fg"), flush=True)
+at(36, dfa_view_check)
+def na_check():
+    a.dfa_alpha = None; st = overlay.overlay_state(a); print("na:", st["dfa"], flush=True)
+at(41.5, na_check)
 for s in (12, 20, 30, 40, 50): at(s, lambda s=s: rep(f"t={s}"))
 def theme():
     a.theme_var.set("dark"); a.on_theme(); print("rebuild ok, overlay win:", bool(a.overlay.win) if hasattr(a.overlay, "win") else "?")
